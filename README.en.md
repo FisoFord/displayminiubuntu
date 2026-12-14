@@ -94,8 +94,12 @@ Spanish.
 <img src="docs/web-servicios.png" alt="Services and containers view" width="100%">
 
 The **Panel** column lets you choose which units appear in the display's services
-widget. Actions require installing with `--actions` (it creates a `sudoers` rule
-limited to `systemctl` and `docker`).
+widget.
+
+The panel lists containers through a `sudoers` rule limited to `docker ps`
+(read-only), so **you don't need to add your user to the `docker` group**, which
+is equivalent to root. Actions (start/stop/restart) require installing with
+`--actions`, which adds only those subcommands to the rule.
 
 ## Default backgrounds
 
@@ -168,7 +172,9 @@ group (or run `newgrp dialout`).
 4. Creates the udev rule and the `/dev/turing-screen` symlink.
 5. Disables `brltty` if present (it grabs CH340 chips).
 6. Stops `turing-smart-screen` if it was running (both share the serial port).
-7. Creates and starts the `minidisplay-web` service.
+7. Authorizes only `docker ps` in `sudoers` to list containers (plus service
+   actions if you use `--actions`).
+8. Creates and starts the `minidisplay-web` service.
 
 ### Update
 

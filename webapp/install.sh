@@ -167,13 +167,27 @@ chmod 640 /etc/default/minidisplay-web
 chown root:root /etc/default/minidisplay-web
 
 # ---------------------------------------------------------------------------
-# Permisos opcionales para acciones
+# Permisos de sudo
+#
+# No se anade el usuario al grupo docker: ese grupo equivale a root. En su
+# lugar se autoriza en sudoers solo el subcomando necesario para listar
+# contenedores ("docker ps"), que el panel usa como fallback cuando no puede
+# hablar con /var/run/docker.sock. Con --actions se anaden tambien las
+# acciones de systemctl/docker y una sonda "true" que el panel usa para saber
+# si las acciones estan permitidas.
 # ---------------------------------------------------------------------------
+SYSTEMCTL="$(command -v systemctl || echo /usr/bin/systemctl)"
+DOCKER="$(command -v docker || true)"
+TRUE_BIN="$(command -v true || echo /usr/bin/true)"
+SUDOERS=/etc/sudoers.d/minidisplay-web
+COMMANDS=()
+
+if [ -n "$DOCKER" ]; then
+    COMMANDS+=("$DOCKER ps *")
+fi
+
 if [ "$ALLOW_ACTIONS" -eq 1 ]; then
-    SYSTEMCTL="$(command -v systemctl || echo /usr/bin/systemctl)"
-    DOCKER="$(command -v docker || true)"
-    SUDOERS=/etc/sudoers.d/minidisplay-web
-    COMMANDS=()
+    COMMANDS+=("$TRUE_BIN")
     for act in start stop restart enable disable; do
         COMMANDS+=("$SYSTEMCTL $act *")
     done
@@ -182,8 +196,12 @@ if [ "$ALLOW_ACTIONS" -eq 1 ]; then
             COMMANDS+=("$DOCKER $act *")
         done
     fi
+fi
+
+if [ "${#COMMANDS[@]}" -gt 0 ]; then
     {
-        echo "# Acciones del panel web MiniDisplay"
+        echo "# Permisos del panel web MiniDisplay"
+        echo "# Solo estos comandos; no se usa el grupo docker (equivale a root)."
         printf '%s ALL=(root) NOPASSWD: ' "$RUN_USER"
         first=1
         for cmd in "${COMMANDS[@]}"; do
@@ -195,10 +213,15 @@ if [ "$ALLOW_ACTIONS" -eq 1 ]; then
     chmod 440 "$SUDOERS"
     if ! visudo -cf "$SUDOERS" >/dev/null 2>&1; then
         rm -f "$SUDOERS"
-        warn "No se pudo validar sudoers; las acciones quedaran deshabilitadas."
-    else
+        warn "No se pudo validar sudoers (revisa que sudo este instalado)."
+        warn "Sin regla no se listan contenedores ni se ejecutan acciones."
+    elif [ "$ALLOW_ACTIONS" -eq 1 ]; then
         log "Acciones habilitadas para $RUN_USER (sudoers)."
+    else
+        log "Lectura de Docker habilitada para $RUN_USER (sudoers, solo ps)."
     fi
+else
+    rm -f "$SUDOERS"
 fi
 
 # ---------------------------------------------------------------------------
@@ -228,7 +251,10 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now minidisplay-web.service
+systemctl enable minidisplay-web.service >/dev/null 2>&1 || true
+# restart (no solo enable --now): asi el servicio recarga el codigo nuevo y la
+# regla de sudoers en el mismo paso, sin un reinicio manual posterior.
+systemctl restart minidisplay-web.service || true
 sleep 2
 if ! systemctl is-active --quiet minidisplay-web.service; then
     warn "El servicio no arranco. Revisa: journalctl -u minidisplay-web -n 50"
@@ -262,5 +288,7 @@ Notas:
     turing-smart-screen activo se ha detenido.
   - Cierra y vuelve a abrir la sesion para tomar el grupo $TTY_GROUP
     (o ejecuta: newgrp $TTY_GROUP).
+  - Docker: se lee con una regla sudoers acotada ("docker ps"); no se anade
+    tu usuario al grupo docker, que equivale a root.
   - Acciones de servicios: deshabilitadas salvo que hayas usado --actions.
 EOF

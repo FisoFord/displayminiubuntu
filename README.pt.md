@@ -92,8 +92,12 @@ O seletor fica no cabeçalho, a escolha é salva por navegador e o padrão é es
 <img src="docs/web-servicios.png" alt="Visão de serviços e contêineres" width="100%">
 
 Na coluna **Painel** você escolhe quais unidades aparecem no widget de serviços da
-tela. As ações exigem instalar com `--actions` (cria uma regra `sudoers` limitada
-a `systemctl` e `docker`).
+tela.
+
+O painel lista os contêineres com uma regra `sudoers` restrita a `docker ps`
+(somente leitura), então **não é preciso adicionar seu usuário ao grupo `docker`**,
+que equivale a root. As ações (start/stop/restart) exigem instalar com
+`--actions`, que adiciona apenas esses subcomandos à regra.
 
 ## Fundos padrão
 
@@ -168,7 +172,9 @@ Ao terminar, **saia e entre novamente** para o seu usuário receber o grupo
 4. Cria a regra udev e o link `/dev/turing-screen`.
 5. Desativa o `brltty` se estiver presente (ele toma os chips CH340).
 6. Para o `turing-smart-screen` se estiver ativo (os dois usam a mesma porta serial).
-7. Cria e inicia o serviço `minidisplay-web`.
+7. Autoriza no `sudoers` apenas `docker ps` para listar contêineres (e as ações
+   de serviços se usar `--actions`).
+8. Cria e inicia o serviço `minidisplay-web`.
 
 ### Atualizar
 

@@ -43,6 +43,12 @@ def has_docker() -> bool:
 
 
 def actions_allowed() -> bool:
+    """True si el servicio puede ejecutar acciones sin contrasena.
+
+    El instalador autoriza ademas /usr/bin/true en el mismo sudoers, para que
+    esta sonda no necesite ejecutar un comando real. Sin --actions solo se
+    autoriza "docker ps", asi que la sonda falla y las acciones quedan off.
+    """
     now = time.monotonic()
     if now - _ACTIONS_CACHE["ts"] < 30:
         return _ACTIONS_CACHE["allowed"]
@@ -162,11 +168,13 @@ def _systemd_payload():
 # ---------------------------------------------------------------------------
 
 def _docker_cmd(args):
-    code, out, err = _run(["docker"] + args, timeout=15)
+    docker = shutil.which("docker") or "docker"
+    code, out, err = _run([docker] + args, timeout=15)
     if code == 0:
         return code, out, err
+    # Sin grupo docker: el instalador autoriza "docker ps" en sudoers (lectura).
     if shutil.which("sudo"):
-        code2, out2, err2 = _run(["sudo", "-n", "docker"] + args, timeout=15)
+        code2, out2, err2 = _run(["sudo", "-n", docker] + args, timeout=15)
         if code2 == 0:
             return code2, out2, err2
     return code, out, err
@@ -255,11 +263,13 @@ def action(scope: str, name: str, act: str):
     if scope == "systemd":
         if not _UNIT_RE.match(name or ""):
             return False, "Nombre de unidad no valido"
-        cmd = ["systemctl", act, name]
+        cmd = [shutil.which("systemctl") or "systemctl", act, name]
     elif scope == "docker":
         if not _DOCKER_RE.match(name or ""):
             return False, "Nombre de contenedor no valido"
-        cmd = ["docker", act, name]
+        if act not in ("start", "stop", "restart"):
+            return False, f"Docker no admite la accion {act}"
+        cmd = [shutil.which("docker") or "docker", act, name]
     else:
         return False, "Scope no valido"
 
@@ -274,13 +284,21 @@ def action(scope: str, name: str, act: str):
 
 
 def sudoers_commands() -> list:
-    """Comandos que el instalador puede autorizar con sudoers."""
+    """Comandos que el instalador puede autorizar con sudoers.
+
+    La lectura de contenedores ("docker ps") es solo lectura y basta para que
+    el panel liste Docker sin pertenecer al grupo docker (que equivale a root).
+    El resto de comandos solo se autoriza con --actions; "true" es la sonda que
+    usa actions_allowed() para saber si las acciones estan habilitadas.
+    """
     systemctl = shutil.which("systemctl") or "/usr/bin/systemctl"
     docker = shutil.which("docker")
-    commands = []
+    true_bin = shutil.which("true") or "/usr/bin/true"
+    commands = [true_bin]
     for act in ACTIONS:
         commands.append(f"{systemctl} {act} *")
     if docker:
-        for act in ACTIONS:
+        commands.append(f"{docker} ps *")
+        for act in ("start", "stop", "restart"):
             commands.append(f"{docker} {act} *")
     return commands

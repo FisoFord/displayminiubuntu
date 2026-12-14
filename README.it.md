@@ -94,8 +94,12 @@ lingua predefinita è lo spagnolo.
 <img src="docs/web-servicios.png" alt="Vista di servizi e container" width="100%">
 
 Nella colonna **Pannello** scegli quali unità mostrare nel widget dei servizi sul
-display. Le azioni richiedono l'installazione con `--actions` (crea una regola
-`sudoers` limitata a `systemctl` e `docker`).
+display.
+
+Il pannello elenca i container con una regola `sudoers` limitata a `docker ps`
+(sola lettura), quindi **non serve aggiungere il tuo utente al gruppo `docker`**,
+che equivale a root. Le azioni (start/stop/restart) richiedono l'installazione con
+`--actions`, che aggiunge solo quei sottocomandi alla regola.
 
 ## Sfondi predefiniti
 
@@ -170,7 +174,9 @@ Al termine, **esci e rientra** per ottenere il gruppo `dialout` (oppure esegui
 4. Crea la regola udev e il link `/dev/turing-screen`.
 5. Disattiva `brltty` se presente (occupa i chip CH340).
 6. Ferma `turing-smart-screen` se era attivo (condividono la porta seriale).
-7. Crea e avvia il servizio `minidisplay-web`.
+7. Autorizza in `sudoers` solo `docker ps` per elencare i container (e le azioni
+   di servizio se usi `--actions`).
+8. Crea e avvia il servizio `minidisplay-web`.
 
 ### Aggiornamento
 

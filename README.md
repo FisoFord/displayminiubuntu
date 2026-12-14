@@ -94,8 +94,12 @@ y el idioma por defecto es español.
 <img src="docs/web-servicios.png" alt="Vista de servicios y contenedores" width="100%">
 
 Desde la columna **Panel** puedes elegir qué unidades aparecen en el widget de
-servicios del display. Las acciones necesitan instalar con `--actions` (crea una
-regla `sudoers` limitada a `systemctl` y `docker`).
+servicios del display.
+
+El panel lista los contenedores con una regla `sudoers` acotada a `docker ps`
+(solo lectura), así que **no hace falta añadir tu usuario al grupo `docker`**,
+que equivale a root. Las acciones (start/stop/restart) requieren instalar con
+`--actions`, que añade únicamente esos subcomandos a la regla.
 
 ## Fondos por defecto
 
@@ -170,7 +174,9 @@ Al terminar, **cierra sesión y vuelve a entrar** para tomar el grupo `dialout`
 4. Crea la regla udev y el enlace `/dev/turing-screen`.
 5. Desactiva `brltty` si está presente (se queda con los chips CH340).
 6. Detiene `turing-smart-screen` si estaba activo (comparten el puerto serie).
-7. Crea y arranca el servicio `minidisplay-web`.
+7. Autoriza en `sudoers` solo `docker ps` para listar contenedores (y las
+   acciones de servicios si usas `--actions`).
+8. Crea y arranca el servicio `minidisplay-web`.
 
 ### Actualizar
 
