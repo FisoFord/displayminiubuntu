@@ -194,6 +194,9 @@ sudo ./webapp/install.sh --actions
 
 Configuration, backgrounds and logs in `/var/lib/minidisplay-web` are preserved.
 
+If you only need to refresh the permission rule (no reinstall):
+`sudo ./webapp/install.sh --perms --actions`.
+
 ### Classic monitor (optional)
 
 The repository also includes `linux/install.sh`, the console monitor based on

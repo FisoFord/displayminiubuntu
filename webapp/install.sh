@@ -7,6 +7,7 @@
 #   chmod +x install.sh
 #   sudo ./install.sh                 # instala y arranca en el puerto 8080
 #   sudo ./install.sh --actions       # permite start/stop/restart desde la web
+#   sudo ./install.sh --perms         # solo (re)escribe la regla de sudoers
 #   sudo ./install.sh --port 9000
 #   sudo ./install.sh --keep-monitor  # no detiene turing-smart-screen
 #
@@ -18,6 +19,7 @@ PORT="${PORT:-8080}"
 HOST="${HOST:-0.0.0.0}"
 ALLOW_ACTIONS=0
 KEEP_MONITOR=0
+PERMS_ONLY=0
 
 log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -30,6 +32,7 @@ Uso: ./install.sh [opciones]
   --port N        Puerto HTTP (por defecto 8080)
   --data-dir DIR  Datos: imagenes, config y logs (por defecto /var/lib/minidisplay-web)
   --actions       Permite start/stop/restart de servicios desde la web (sudoers)
+  --perms         Solo (re)escribe la regla de sudoers y sale (respeta --actions)
   --keep-monitor  No detiene el servicio turing-smart-screen si esta activo
   -h, --help      Muestra esta ayuda
 EOF
@@ -40,6 +43,7 @@ while [ $# -gt 0 ]; do
         --port)         PORT="${2:?falta el numero de puerto}"; shift 2 ;;
         --data-dir)     DATA_DIR="${2:?falta el directorio}"; shift 2 ;;
         --actions)      ALLOW_ACTIONS=1; shift ;;
+        --perms)        PERMS_ONLY=1; shift ;;
         --keep-monitor) KEEP_MONITOR=1; shift ;;
         -h|--help)      usage; exit 0 ;;
         *)              die "Opcion desconocida: $1 (usa --help)" ;;
@@ -71,6 +75,89 @@ log "Usuario: $RUN_USER"
 log "Codigo : $INSTALL_DIR"
 log "Datos  : $DATA_DIR"
 log "Puerto : $PORT"
+
+# ---------------------------------------------------------------------------
+# Regla sudoers
+#
+# El contenido vive en webapp/sudoers/*.list (solo lectura de Docker o lectura
+# mas acciones). Aqui solo se sustituyen las rutas de los binarios y se escribe
+# /etc/sudoers.d/minidisplay-web. Nunca se usa el grupo docker (equivale a root).
+# ---------------------------------------------------------------------------
+install_sudoers() {
+    local systemctl docker true_bin list sudoers line cmd first
+    local commands=()
+    systemctl="$(command -v systemctl || echo /usr/bin/systemctl)"
+    docker="$(command -v docker || true)"
+    # Ojo: "true" es un builtin de bash, command -v devuelve "true" sin ruta y
+    # sudoers exige rutas absolutas (si no, visudo rechaza la regla).
+    true_bin=/usr/bin/true
+    [ -x "$true_bin" ] || true_bin=/bin/true
+    [ -x "$true_bin" ] || true_bin=""
+
+    if [ "$ALLOW_ACTIONS" -eq 1 ]; then
+        list="$SRC_DIR/sudoers/actions.list"
+    else
+        list="$SRC_DIR/sudoers/read-only.list"
+    fi
+    if [ ! -f "$list" ]; then
+        warn "Falta $list; no se tocan los permisos de sudo."
+        return 0
+    fi
+
+    while IFS= read -r line; do
+        case "$line" in
+            ''|'#'*) continue ;;
+            '@DOCKER@'*)    [ -n "$docker" ] || continue ;;
+            '@SYSTEMCTL@'*) [ -n "$systemctl" ] || continue ;;
+            '@TRUE@')       [ -n "$true_bin" ] || continue ;;
+        esac
+        cmd=${line//@DOCKER@/$docker}
+        cmd=${cmd//@SYSTEMCTL@/$systemctl}
+        cmd=${cmd//@TRUE@/$true_bin}
+        commands+=("$cmd")
+    done < "$list"
+
+    sudoers=/etc/sudoers.d/minidisplay-web
+    if [ "${#commands[@]}" -eq 0 ]; then
+        rm -f "$sudoers"
+        warn "No hay comandos que autorizar; se elimina $sudoers."
+        return 0
+    fi
+
+    {
+        echo "# Permisos del panel web MiniDisplay"
+        echo "# Generado por webapp/install.sh desde sudoers/$(basename "$list")."
+        printf '%s ALL=(root) NOPASSWD: ' "$RUN_USER"
+        first=1
+        for cmd in "${commands[@]}"; do
+            if [ "$first" -eq 1 ]; then printf '%s' "$cmd"; first=0
+            else printf ', %s' "$cmd"; fi
+        done
+        echo
+    } > "$sudoers"
+    chmod 440 "$sudoers"
+
+    local out
+    if ! out="$(visudo -cf "$sudoers" 2>&1)"; then
+        rm -f "$sudoers"
+        warn "No se pudo validar sudoers; revisa la salida de visudo:"
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+    if [ "$ALLOW_ACTIONS" -eq 1 ]; then
+        log "Acciones habilitadas para $RUN_USER (sudoers)."
+    else
+        log "Lectura de Docker habilitada para $RUN_USER (sudoers, solo ps)."
+    fi
+    return 0
+}
+
+if [ "$PERMS_ONLY" -eq 1 ]; then
+    install_sudoers || exit 1
+    log "Regla de sudoers actualizada. Saliendo (--perms)."
+    exit 0
+fi
+
 
 # ---------------------------------------------------------------------------
 # Dependencias
@@ -167,62 +254,9 @@ chmod 640 /etc/default/minidisplay-web
 chown root:root /etc/default/minidisplay-web
 
 # ---------------------------------------------------------------------------
-# Permisos de sudo
-#
-# No se anade el usuario al grupo docker: ese grupo equivale a root. En su
-# lugar se autoriza en sudoers solo el subcomando necesario para listar
-# contenedores ("docker ps"), que el panel usa como fallback cuando no puede
-# hablar con /var/run/docker.sock. Con --actions se anaden tambien las
-# acciones de systemctl/docker y una sonda "true" que el panel usa para saber
-# si las acciones estan permitidas.
+# Permisos de sudo (regla en webapp/sudoers/*.list)
 # ---------------------------------------------------------------------------
-SYSTEMCTL="$(command -v systemctl || echo /usr/bin/systemctl)"
-DOCKER="$(command -v docker || true)"
-TRUE_BIN="$(command -v true || echo /usr/bin/true)"
-SUDOERS=/etc/sudoers.d/minidisplay-web
-COMMANDS=()
-
-if [ -n "$DOCKER" ]; then
-    COMMANDS+=("$DOCKER ps *")
-fi
-
-if [ "$ALLOW_ACTIONS" -eq 1 ]; then
-    COMMANDS+=("$TRUE_BIN")
-    for act in start stop restart enable disable; do
-        COMMANDS+=("$SYSTEMCTL $act *")
-    done
-    if [ -n "$DOCKER" ]; then
-        for act in start stop restart; do
-            COMMANDS+=("$DOCKER $act *")
-        done
-    fi
-fi
-
-if [ "${#COMMANDS[@]}" -gt 0 ]; then
-    {
-        echo "# Permisos del panel web MiniDisplay"
-        echo "# Solo estos comandos; no se usa el grupo docker (equivale a root)."
-        printf '%s ALL=(root) NOPASSWD: ' "$RUN_USER"
-        first=1
-        for cmd in "${COMMANDS[@]}"; do
-            if [ "$first" -eq 1 ]; then printf '%s' "$cmd"; first=0
-            else printf ', %s' "$cmd"; fi
-        done
-        echo
-    } > "$SUDOERS"
-    chmod 440 "$SUDOERS"
-    if ! visudo -cf "$SUDOERS" >/dev/null 2>&1; then
-        rm -f "$SUDOERS"
-        warn "No se pudo validar sudoers (revisa que sudo este instalado)."
-        warn "Sin regla no se listan contenedores ni se ejecutan acciones."
-    elif [ "$ALLOW_ACTIONS" -eq 1 ]; then
-        log "Acciones habilitadas para $RUN_USER (sudoers)."
-    else
-        log "Lectura de Docker habilitada para $RUN_USER (sudoers, solo ps)."
-    fi
-else
-    rm -f "$SUDOERS"
-fi
+install_sudoers || true
 
 # ---------------------------------------------------------------------------
 # Servicio systemd

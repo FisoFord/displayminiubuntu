@@ -1,0 +1,7 @@
+# Permisos de solo lectura para el panel web MiniDisplay.
+# El instalador sustituye @DOCKER@ por la ruta real del binario y descarta
+# esta linea si Docker no esta instalado.
+#
+# "ps" es solo lectura: permite listar contenedores sin anadir el usuario al
+# grupo docker (que equivale a root).
+@DOCKER@ ps *

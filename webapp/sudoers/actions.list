@@ -1,0 +1,21 @@
+# Permisos del panel web MiniDisplay con acciones habilitadas (--actions).
+# El instalador sustituye @DOCKER@, @SYSTEMCTL@ y @TRUE@ por las rutas reales
+# y descarta las lineas de binarios que no existan en el sistema.
+#
+# Lectura de contenedores (sin grupo docker).
+@DOCKER@ ps *
+
+# Sonda que usa el panel para saber si las acciones estan permitidas.
+@TRUE@
+
+# Acciones de systemd.
+@SYSTEMCTL@ start *
+@SYSTEMCTL@ stop *
+@SYSTEMCTL@ restart *
+@SYSTEMCTL@ enable *
+@SYSTEMCTL@ disable *
+
+# Acciones de Docker (no se autoriza run/exec/inspect).
+@DOCKER@ start *
+@DOCKER@ stop *
+@DOCKER@ restart *
